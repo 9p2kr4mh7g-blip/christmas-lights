@@ -1,0 +1,74 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>iSparkle Warm White Controller</title>
+<style>
+ body{font:16px system-ui,sans-serif;max-width:620px;margin:40px auto;padding:0 18px;line-height:1.5;color:#222}
+ button{font:inherit;padding:12px 18px;margin:8px 8px 8px 0;border:0;border-radius:8px;background:#222;color:white;cursor:pointer}
+ button:disabled{opacity:.45;cursor:not-allowed}
+ #status{padding:12px;background:#f1f1f1;border-radius:8px;white-space:pre-wrap}
+ .note{font-size:.92em;color:#555}
+</style>
+</head>
+<body>
+<h1>iSparkle warm-white controller</h1>
+<p>This page sends the documented iSparkle command for steady white at 20% brightness. It does not change or modify the lights.</p>
+<p><button id="connect">1. Connect to lights</button><button id="white" disabled>2. Set steady warm white</button><button id="disconnect" disabled>Disconnect</button></p>
+<div id="status">Not connected. Plug in the lights and keep the controller close to your laptop.</div>
+<p class="note">Use Chrome or Microsoft Edge on Windows. The browser will ask you to choose a nearby Bluetooth device. Only select your iSparkle controller if it appears. This page does not upload data or ask for unrelated permissions.</p>
+<script>
+const SERVICE = '6e400001-b5a3-f393-e0a9-e50e24dcca9e';
+const TX = '6e400002-b5a3-f393-e0a9-e50e24dcca9e';
+let device, characteristic, count = 0;
+const statusEl = document.getElementById('status');
+const connectBtn = document.getElementById('connect');
+const whiteBtn = document.getElementById('white');
+const disconnectBtn = document.getElementById('disconnect');
+function status(s){statusEl.textContent=s;}
+function command(payload){
+  const n = String(count).padStart(2,'0');
+  count = (count + 1) % 100;
+  return new TextEncoder().encode(n + payload);
+}
+async function send(payload){
+  const bytes = command(payload);
+  if (characteristic.properties.writeWithoutResponse && characteristic.writeValueWithoutResponse) {
+    await characteristic.writeValueWithoutResponse(bytes);
+  } else {
+    await characteristic.writeValueWithResponse(bytes);
+  }
+}
+connectBtn.addEventListener('click', async()=>{
+  try {
+    if (!navigator.bluetooth) { status('Web Bluetooth is not available in this browser. Try the latest Chrome or Edge.'); return; }
+    status('Looking for your iSparkle controller…');
+    device = await navigator.bluetooth.requestDevice({filters:[{services:[SERVICE]}]});
+    device.addEventListener('gattserverdisconnected', ()=>{
+      characteristic = null; whiteBtn.disabled = true; disconnectBtn.disabled = true;
+      status('Disconnected.');
+    });
+    const server = await device.gatt.connect();
+    const service = await server.getPrimaryService(SERVICE);
+    characteristic = await service.getCharacteristic(TX);
+    count = 0;
+    whiteBtn.disabled = false; disconnectBtn.disabled = false;
+    status('Connected to ' + (device.name || 'iSparkle controller') + '. Click “Set steady warm white”.');
+  } catch(e) { status('Could not connect: ' + e.message + '\nIf the controller is not listed, check that the lights are powered and try again.'); }
+});
+whiteBtn.addEventListener('click', async()=>{
+  try {
+    whiteBtn.disabled = true;
+    // iSparkle protocol: white (11), solid (1), 20% brightness; then end the command collection.
+    await send('PT1110200002000');
+    await new Promise(r=>setTimeout(r,250));
+    await send('PT0000000000000');
+    status('Commands sent. Check whether the lights are now steady warm white.');
+  } catch(e) { status('The command could not be sent: ' + e.message); }
+  finally { whiteBtn.disabled = !characteristic; }
+});
+disconnectBtn.addEventListener('click',()=>{if(device?.gatt?.connected) device.gatt.disconnect();});
+</script>
+</body>
+</html>
